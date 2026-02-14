@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Slot Machine Experiment</title>
+
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    text-align: center;
+    background: #1e1e1e;
+    color: white;
+    padding: 20px;
+  }
+
+  .box {
+    background: #111;
+    padding: 20px;
+    border-radius: 12px;
+    display: inline-block;
+    width: 90%;
+    max-width: 400px;
+    margin-bottom: 15px;
+  }
+
+  .reels {
+    display: flex;
+    justify-content: center;
+    font-size: 50px;
+    margin: 20px 0;
+  }
+
+  .reel {
+    background: #333;
+    margin: 0 8px;
+    padding: 15px;
+    border-radius: 10px;
+    width: 60px;
+  }
+
+  button, input {
+    padding: 12px;
+    font-size: 16px;
+    border-radius: 8px;
+    border: none;
+    width: 90%;
+    margin: 8px 0;
+  }
+
+  button {
+    background: gold;
+    cursor: pointer;
+  }
+
+  button:disabled {
+    background: gray;
+  }
+</style>
+</head>
+<body>
+
+<h2>🎰 Slot Machine Experiment</h2>
+
+<div class="box" id="loginBox">
+  <input type="text" id="participantID" placeholder="Enter ID (A1, A2, ...)" />
+  <button id="startBtn">Start</button>
+  <p id="idError" style="color:red;"></p>
+</div>
+
+<div class="box" id="gameBox" style="display:none;">
+  <p>Trials: <span id="trials">0</span> / 100</p>
+  <p>Credits: <span id="credits">100</span></p>
+
+  <div class="reels">
+    <div class="reel" id="r1">🍒</div>
+    <div class="reel" id="r2">🍋</div>
+    <div class="reel" id="r3">🍉</div>
+  </div>
+
+  <button id="spinBtn">SPIN (1 Credit)</button>
+  <button id="stopBtn">Stop Playing</button>
+  <div id="result"></div>
+</div>
+
+<div class="box" id="endBox" style="display:none;">
+  <h3>Experiment Complete</h3>
+  <p id="summary"></p>
+</div>
+
+<script>
+const symbols = ["🍒","🍋","🍉","⭐","🔔","💎"];
+
+let participantID = null;
+let nearMissProbability = 0;
+let trials = 0;
+let credits = 100;
+let maxTrials = 100;
+let logData = [];
+let wins = 0;
+let nearMisses = 0;
+
+const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyNsy8cC-N9-momy4mrJadxBdoeG_J0BMzW3cDVvUiLIuf9WtA04NdBq4WnEVazL3BKjg/exec"; // 
+
+// Buttons
+const startBtn = document.getElementById("startBtn");
+const spinBtn = document.getElementById("spinBtn");
+const stopBtn = document.getElementById("stopBtn");
+
+startBtn.addEventListener("click", startExperiment);
+spinBtn.addEventListener("click", spin);
+stopBtn.addEventListener("click", endExperiment);
+
+document.getElementById("participantID").addEventListener("keypress", function(e){
+  if (e.key === "Enter") startExperiment();
+});
+
+function startExperiment() {
+  const idInput = document.getElementById("participantID").value.trim().toUpperCase();
+  const idPattern = /^A\d+$/;
+
+  if (!idPattern.test(idInput)) {
+    document.getElementById("idError").textContent =
+      "Use format A1, A2, A15 etc.";
+    return;
+  }
+
+  participantID = idInput;
+
+  // Hidden random condition
+  nearMissProbability = Math.random() < 0.5 ? 0.19 : 0.02;
+
+  document.getElementById("loginBox").style.display = "none";
+  document.getElementById("gameBox").style.display = "block";
+}
+
+function spin() {
+  if (credits <= 0 || trials >= maxTrials) {
+    endExperiment();
+    return;
+  }
+
+  credits--;
+  trials++;
+
+  document.getElementById("credits").textContent = credits;
+  document.getElementById("trials").textContent = trials;
+
+  let r1, r2, r3;
+  let outcome = "loss";
+
+  if (Math.random() < nearMissProbability) {
+    const match = symbols[Math.floor(Math.random()*symbols.length)];
+    let diff;
+    do {
+      diff = symbols[Math.floor(Math.random()*symbols.length)];
+    } while (diff === match);
+
+    const pattern = Math.floor(Math.random()*3);
+    if (pattern === 0) { r1=match; r2=match; r3=diff; }
+    if (pattern === 1) { r1=match; r2=diff; r3=match; }
+    if (pattern === 2) { r1=diff; r2=match; r3=match; }
+
+    outcome = "near_miss";
+    nearMisses++;
+    document.getElementById("result").textContent = "Near miss!";
+  } else {
+    r1 = symbols[Math.floor(Math.random()*symbols.length)];
+    r2 = symbols[Math.floor(Math.random()*symbols.length)];
+    r3 = symbols[Math.floor(Math.random()*symbols.length)];
+
+    if (r1 === r2 && r2 === r3) {
+      outcome = "win";
+      wins++;
+      document.getElementById("result").textContent = "JACKPOT!";
+    } else {
+      document.getElementById("result").textContent = "Loss";
+    }
+  }
+
+  document.getElementById("r1").textContent = r1;
+  document.getElementById("r2").textContent = r2;
+  document.getElementById("r3").textContent = r3;
+
+  const row = {
+    participant_id: participantID,
+    condition: nearMissProbability === 0.19 ? "19%" : "2%",
+    trial: trials,
+    credits_remaining: credits,
+    outcome: outcome,
+    timestamp: new Date().toISOString()
+  };
+
+  logData.push(row);
+
+  // Send this trial to Google Sheet
+  sendToSheet(row);
+
+  if (credits <= 0 || trials >= maxTrials) {
+    endExperiment();
+  }
+}
+
+function endExperiment() {
+  document.getElementById("gameBox").style.display = "none";
+  document.getElementById("endBox").style.display = "block";
+
+  document.getElementById("summary").textContent =
+    "Wins: " + wins + " | Trials: " + trials;
+}
+
+// Send data to Google Sheet via Web App
+function sendToSheet(row) {
+  fetch(WEB_APP_URL, {
+    method: "POST",
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(row)
+  })
+  .then(response => response.json())
+  .then(data => console.log("Sent to sheet:", data))
+  .catch(err => console.error("Error sending to sheet:", err));
+}
+</script>
+
+</body>
+</html>
